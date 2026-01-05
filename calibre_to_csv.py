@@ -3,126 +3,81 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 import os
 
-# ==========================
-# PARAMETRI
-# ==========================
 CSV_SEPARATOR = ","
-TIME_KEYWORD = "Tempo"
 
-# ==========================
-# FUNZIONI
-# ==========================
-
-def clean_time(value):
+def normalize_and_convert(series):
     """
-    Pulisce tempo tipo h:mm:ss,ms → h:mm:ss
+    - converte NaN → vuoto
+    - converte valori numerici in float (Excel li legge come numeri)
+    - testo rimane testo
     """
-    if pd.isna(value):
-        return value
+    s = series.fillna("").astype(str).str.strip()
 
-    value = str(value).strip()
-
-    if ',' in value:
+    def to_number(val):
+        if val == "":
+            return ""
         try:
-            hms, _ = value.split(',')
-            h, m, s = hms.split(':')
-            s = round(float(s))
+            return float(val)  # mantiene float con '.' decimale
+        except ValueError:
+            return val
 
-            if s >= 60:
-                s -= 60
-                m = int(m) + 1
-
-            return f"{h}:{str(m).zfill(2)}:{str(s).zfill(2)}"
-        except Exception:
-            return value
-
-    return value
-
-
-def normalize_text(series):
-    """
-    Mantiene TUTTO come testo.
-    Normalizza solo eventuali virgole decimali.
-    """
-    return series.astype(str).str.strip().str.replace(',', '.', regex=False)
-
+    return s.apply(to_number)
 
 def process_csv_to_xlsx():
-    # ==========================
-    # INPUT CSV
-    # ==========================
     input_path = filedialog.askopenfilename(
         title="Seleziona CSV",
         filetypes=[("CSV files", "*.csv")]
     )
-
     if not input_path:
         return
 
-    # ==========================
-    # OUTPUT XLSX
-    # ==========================
     output_path = filedialog.asksaveasfilename(
         title="Salva Excel",
         defaultextension=".xlsx",
         filetypes=[("Excel files", "*.xlsx")],
         initialfile=os.path.splitext(os.path.basename(input_path))[0] + "_pulito.xlsx"
     )
-
     if not output_path:
         return
 
     try:
-        # ==========================
-        # LETTURA CSV SICURA
-        # ==========================
+        # Legge CSV come testo puro
         df = pd.read_csv(
             input_path,
             sep=CSV_SEPARATOR,
-            dtype=str,      # FONDAMENTALE
+            dtype=str,
             encoding="utf-8"
         )
 
-        # ==========================
-        # TEMPO
-        # ==========================
-        time_cols = [c for c in df.columns if TIME_KEYWORD in c]
-        for col in time_cols:
-            df[col] = df[col].apply(clean_time)
+        # Elimina colonne sempre vuote (ultime 3)
+        df = df.drop(columns=['TSI (%)','O2Hb (μmol/l)','HHb (μmol/l)'], errors='ignore')
 
-        # ==========================
-        # NORMALIZZAZIONE TESTUALE
-        # ==========================
+        # Normalizza e converte numeri
         for col in df.columns:
-            if col not in time_cols:
-                df[col] = normalize_text(df[col])
+            df[col] = normalize_and_convert(df[col])
 
-        # ==========================
-        # EXPORT EXCEL
-        # ==========================
+        # Scrive XLSX
         with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
             df.to_excel(writer, index=False, sheet_name="Dati")
 
         messagebox.showinfo(
             "Completato",
-            f"File Excel creato correttamente:\n{output_path}"
+            f"File Excel creato correttamente:\n{output_path}\n"
+            "Numeri veri e celle vuote corrette."
         )
 
     except Exception as e:
         messagebox.showerror("Errore", str(e))
 
-
-# ==========================
 # GUI
-# ==========================
 root = tk.Tk()
-root.title("CSV → Excel (incolonnato)")
+root.title("CSV → Excel (numeri veri)")
 root.geometry("420x180")
 root.resizable(False, False)
 
 label = tk.Label(
     root,
-    text="Apre CSV danneggiati da Excel\ned esporta XLSX già incolonnato",
+    text="Apre CSV e crea XLSX già incolonnato\nnumeri veri, celle vuote corrette",
     font=("Arial", 11),
     pady=20
 )
